@@ -1,16 +1,82 @@
 """Page checkpoints owned by an isolated, cancellable translation process."""
 
+from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 import hashlib
 import json
 import os
 import shutil
 import tempfile
-import threading
 import traceback
 import uuid
 
 from utils.diagnostics import get_logger, redact, register_secrets
+from utils.translation_retry import IncompleteTranslation, ParagraphRequests
+
+
+@contextmanager
+def _translation_engine(emit, cancellation, smoke_test):
+    """Configure each new pdf2zh translator before its paragraph pool starts."""
+    import httpx
+    from pdf2zh import converter, high_level
+    from pdf2zh.translator import BingTranslator, GoogleTranslator, OllamaTranslator, OpenAITranslator
+
+    requests = ParagraphRequests(emit, cancellation)
+    original_converter = high_level.TranslateConverter
+    original_retry = converter.retry
+    smoke_failures = iter([True])
+
+    class JobConverter(original_converter):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            translator = self.translator
+            if isinstance(translator, (BingTranslator, GoogleTranslator)):
+                session = translator.session
+                session.request = partial(session.request, timeout=(10, 35))
+            elif isinstance(translator, OpenAITranslator):
+                translator.client.max_retries = 0
+                translator.client.timeout = httpx.Timeout(100, connect=10)
+                # pdf2zh 1.9.11 decorates OpenAI (including Silicon) with
+                # another 100 rate-limit attempts. Use the shared policy once.
+                method = type(translator).do_translate
+                if method is OpenAITranslator.do_translate and hasattr(method, "__wrapped__"):
+                    translator.do_translate = method.__wrapped__.__get__(translator)
+            elif isinstance(translator, OllamaTranslator):
+                translator.client._client.timeout = httpx.Timeout(100, connect=10)
+
+            translate = translator.translate
+            fetch = translator.do_translate
+
+            def checked_fetch(text):
+                if smoke_test:
+                    if next(smoke_failures, False):
+                        raise TimeoutError("offline retry verification")
+                    return "这是打包后逐页翻译的验证结果。"
+                try:
+                    result = fetch(text)
+                except (IndexError, KeyError, TypeError, AttributeError) as error:
+                    if isinstance(translator, (BingTranslator, GoogleTranslator, OpenAITranslator, OllamaTranslator)):
+                        raise IncompleteTranslation() from error
+                    raise
+                # Validate before pdf2zh writes its paragraph cache.
+                if result == "IRREPARABLE TRANSLATION ERROR":
+                    raise RuntimeError("翻译服务拒绝了当前段落，请检查翻译语言和引擎配置")
+                if not isinstance(result, str) or not result.strip():
+                    raise IncompleteTranslation()
+                return result
+
+            translator.do_translate = checked_fetch
+            translator.translate = lambda *args, **kwargs: requests.run(lambda: translate(*args, **kwargs))
+
+    try:
+        # The converter's default one-second retry loop is unbounded.
+        converter.retry = lambda **kwargs: lambda worker: worker
+        high_level.TranslateConverter = JobConverter
+        yield high_level.translate
+    finally:
+        high_level.TranslateConverter = original_converter
+        converter.retry = original_retry
 
 
 def parse_pages(value, count):
@@ -75,7 +141,7 @@ def run_translation_job(job, emit, cancellation, engine=None):
     partial, manifest_path = checkpoint_paths(source)
     completed = set()
     document = None
-    restore_engine = None
+    stack = ExitStack()
     register_secrets(job.get("envs", {}))
     log = get_logger("translation.worker")
     try:
@@ -128,46 +194,11 @@ def run_translation_job(job, emit, cancellation, engine=None):
             publish()
         emit({"type": "stage", "stage": "加载版面识别模型"})
         if engine is None:
-            from pdf2zh.high_level import translate
             from pdf2zh.doclayout import OnnxModel
             from pdf2zh.config import ConfigManager
-            from pdf2zh.translator import BaseTranslator, GoogleTranslator
-            import pdf2zh.converter as converter
-            from tenacity import retry, stop_after_attempt
             ConfigManager.set("NOTO_FONT_PATH", Path(job["font"]).as_posix())
             model = OnnxModel(job["model_path"])
-            # The upstream paragraph worker retries forever. Bound that loop;
-            # an unresponsive HTTP call is bounded by the supervising process.
-            original_retry = converter.retry
-            converter.retry = lambda **kwargs: retry(stop=stop_after_attempt(3), reraise=True, **kwargs)
-            original_translate = BaseTranslator.translate
-            original_google = GoogleTranslator.do_translate
-            restore_engine = lambda: (setattr(BaseTranslator, "translate", original_translate), setattr(converter, "retry", original_retry), setattr(GoogleTranslator, "do_translate", original_google))
-            request_lock = threading.Lock()
-            requests = {"active": 0, "finished": 0, "failed": 0}
-
-            def measured_translate(translator, text, *args, **kwargs):
-                if cancellation.is_set():
-                    raise RuntimeError("翻译已停止")
-                with request_lock:
-                    requests["active"] += 1
-                    emit({"type": "request_started", **requests})
-                success = False
-                try:
-                    result = original_translate(translator, text, *args, **kwargs)
-                    success = True
-                    return result
-                finally:
-                    with request_lock:
-                        requests["active"] -= 1
-                        requests["finished" if success else "failed"] += 1
-                        emit({"type": "request_finished" if success else "request_failed", **requests})
-
-            BaseTranslator.translate = measured_translate
-            if job.get("smoke_test"):
-                # Used only by the explicit packaged translation verification CLI.
-                GoogleTranslator.do_translate = lambda self, text: "这是打包后逐页翻译的验证结果。"
-            engine = translate
+            engine = stack.enter_context(_translation_engine(emit, cancellation, job.get("smoke_test")))
         else:
             model = job.get("model")
         from utils.translation_engine import translate_preserving_source
@@ -229,12 +260,14 @@ def run_translation_job(job, emit, cancellation, engine=None):
         manifest_path.unlink(missing_ok=True)
         emit({"type": "completed", "path": str(mono), "completed": len(completed), "total": len(selected)})
     except Exception as error:
+        if cancellation.is_set():
+            emit({"type": "stopped", "message": "翻译已停止"})
+            return
         log.error("translation worker failed: %s\n%s", redact(str(error)), redact(traceback.format_exc()))
         emit({"type": "failed", "message": redact(str(error)), "completed": len(completed),
               "partial_path": str(partial) if completed and partial.exists() else None})
     finally:
-        if restore_engine is not None:
-            restore_engine()
+        stack.close()
         if document is not None:
             document.close()
 

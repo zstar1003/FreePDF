@@ -53,6 +53,8 @@ def main():
                     raise RuntimeError('PDF.js package did not render with PDF.js\n'+content[-12000:])
                 if translation and 'packaged_translation_verified completed=2 total=2' not in content:
                     raise RuntimeError('Packaged translation subprocess did not complete both pages\n'+content[-12000:])
+                if translation and '秒后自动重试' not in content:
+                    raise RuntimeError('Packaged translation skipped the simulated timeout recovery')
                 print('Packaged PDF rendered in both panes; installed window/application icons and translation preload verified')
             except Exception:
                 console.flush()

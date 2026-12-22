@@ -1,12 +1,12 @@
 """Supervise incremental translation without blocking or terminating Qt threads."""
 
 import json
+import math
 import multiprocessing
-import os
 from pathlib import Path
 import queue
 import sys
-import tempfile
+import threading
 import time
 import uuid
 
@@ -16,6 +16,10 @@ from utils.constants import DEFAULT_LANG_IN, DEFAULT_LANG_OUT, DEFAULT_SERVICE, 
 from utils.resources import resource_path
 from utils.translation_logger import get_translation_logger
 from utils.incremental_translation import translation_process
+from utils.translation_retry import retry_delay
+
+
+MAX_STALL_RESTARTS = 2
 
 
 class TranslationThread(QThread):
@@ -38,7 +42,8 @@ class TranslationThread(QThread):
         self.pages = config.get('pages', '')
         self.save_dual_file = config.get('save_dual_file', False)
         self.threads = threads
-        self._stop_requested = False
+        self._stop_requested = threading.Event()
+        self._retry_at = 0
         self._process = None
         self._last_activity = time.monotonic()
         self._active_requests = 0
@@ -79,16 +84,27 @@ class TranslationThread(QThread):
         return job
 
     def stop(self):
-        self._stop_requested = True
+        self._stop_requested.set()
 
     def _handle_event(self, event):
         kind = event['type']
         self.heartbeat_signal.emit()
-        if kind in ('stage', 'page_started', 'document', 'checkpoint', 'request_finished'):
+        if kind in ('stage', 'page_started', 'document', 'checkpoint', 'request_finished', 'request_failed'):
             self._last_activity = time.monotonic()
-        if kind == 'request_started':
-            if self._active_requests == 0:
+        if kind == 'retry_wait':
+            self._retry_at = event['retry_at']
+            self._active_requests = event['active']
+            self._stage = '等待自动重试'
+            seconds = max(1, math.ceil(self._retry_at - time.monotonic()))
+            self.logger.warning(f"{self.service} · {event['retry_reason']}，{seconds} 秒后自动重试"
+                                f"（{event['retry_number']}/{event['retry_limit']}）")
+            self.translation_progress.emit(f"{event['retry_reason']} · 稍后自动重试")
+        elif kind == 'request_started':
+            if self._active_requests == 0 or self._retry_at:
                 self._last_activity = time.monotonic()
+            if self._retry_at:
+                self._retry_at = 0
+                self.translation_progress.emit("正在重新请求翻译服务")
             self._active_requests = event['active']
             if self._stage != '等待翻译服务返回段落':
                 self._stage = '等待翻译服务返回段落'
@@ -97,15 +113,16 @@ class TranslationThread(QThread):
             self._active_requests = event['active']
         if kind in ('request_started', 'request_finished', 'request_failed'):
             self.logger.debug(f"段落处理事件: {kind}, 进行中={event['active']}, 已处理={event['finished']}, 失败次数={event['failed']}")
-        if kind == 'request_finished' and event['active'] == 0:
+        if kind == 'request_finished' and event['active'] == 0 and not self._retry_at:
             self._stage = '整理页面排版'
             self.logger.start_stage(self._stage)
         if kind in ('stage', 'page_started'):
+            self._retry_at = 0
             self._stage = event['stage']
             self.logger.start_stage(self._stage)
             self.translation_progress.emit(self._stage + (f" · 第 {event['page']} 页" if 'page' in event else ''))
-        self.logger.update_state(stage=self._stage, last_activity=self._last_activity,
-                                 **{key: value for key, value in event.items() if key not in ('type', 'stage')})
+        self.logger.update_state(stage=self._stage, last_activity=self._last_activity, retry_at=self._retry_at,
+                                 **{key: value for key, value in event.items() if key not in ('type', 'stage', 'retry_at')})
         if kind == 'checkpoint':
             self._partial = event
             percent = int(event['completed'] * 100 / event['total'])
@@ -113,7 +130,7 @@ class TranslationThread(QThread):
             self.translation_partial.emit(event)
             self.translation_progress.emit(f'PROGRESS:{percent}')
         elif kind == 'completed':
-            self.logger.update_state(status='completed', stage='翻译完成', active=0)
+            self.logger.update_state(status='completed', stage='翻译完成', active=0, retry_at=0)
             self.logger.end_translation(True)
             self.translation_completed.emit(event['path'])
             return True
@@ -146,21 +163,47 @@ class TranslationThread(QThread):
         if saved:
             message += f'；已保存 {saved} 页译文，其余页面保留原文。重新导入可继续翻译。'
         self.logger.update_state(status='partial' if saved else 'failed', stage='翻译已暂停',
-                                 message=message, active=0)
+                                 message=message, active=0, retry_at=0)
         self.logger.end_translation(False, message)
         self.translation_failed.emit(message)
 
     def run(self):
         self.logger.start_translation(self.input_file)
         self.logger.update_state(status='running', service=self.service)
+        try:
+            self._job = self._build_job()
+            context = multiprocessing.get_context('spawn')
+            for restart in range(MAX_STALL_RESTARTS + 1):
+                if self._stop_requested.is_set():
+                    self._fail('翻译已停止')
+                    return
+                if not self._run_worker(context):
+                    return
+                # Only replace a hung network worker, after it has fully
+                # exited. The fresh worker validates and loads the same manifest.
+                if restart >= MAX_STALL_RESTARTS:
+                    self._fail(f'已尝试重新连接 {restart} 次，翻译服务仍无响应')
+                    return
+                delay = retry_delay(restart + 1)
+                self._handle_event(dict(type='retry_wait', retry_at=time.monotonic() + delay,
+                                        retry_reason='翻译服务长时间无响应', active=0,
+                                        retry_number=restart + 1, retry_limit=MAX_STALL_RESTARTS))
+                if self._stop_requested.wait(delay):
+                    self._fail('翻译已停止')
+                    return
+                self._handle_event(dict(type='stage', stage='正在从断点继续翻译'))
+        except Exception as error:
+            self._fail(str(error))
+
+    def _run_worker(self, context):
+        """Return True only for a stalled service request that can be resumed."""
         events = cancellation = None
         terminal = False
         try:
-            context = multiprocessing.get_context('spawn')
             events = context.Queue()
             cancellation = context.Event()
             self._last_activity = time.monotonic()
-            self._job = self._build_job()
+            self._active_requests = 0
             self._process = context.Process(target=translation_process,
                                             args=(self._job, events, cancellation))
             self._process.start()
@@ -172,18 +215,18 @@ class TranslationThread(QThread):
                         break
                 except queue.Empty:
                     pass
-                if self._stop_requested:
+                if self._stop_requested.is_set():
                     cancellation.set()
                     self._fail('翻译已停止')
-                    terminal = True
                     break
-                waiting = time.monotonic() - self._last_activity
+                waiting = time.monotonic() - max(self._last_activity, self._retry_at)
                 # Network wait is measured since actual service responses, not
                 # tqdm percentages; large documents have no overall deadline.
                 timeout = self.logger.get_api_timeout() if self._active_requests else 300
                 if waiting > timeout:
-                    self._fail(f'翻译服务 {int(timeout)} 秒未返回结果' if self._active_requests else f'当前步骤 {int(timeout)} 秒未完成')
-                    terminal = True
+                    if self._active_requests:
+                        return True
+                    self._fail(f'当前步骤 {int(timeout)} 秒未完成')
                     break
                 if not self._process.is_alive():
                     # Queue feeder messages may arrive just after process exit.
@@ -194,8 +237,7 @@ class TranslationThread(QThread):
                         if not terminal:
                             self._fail(f'翻译工作进程退出（代码 {self._process.exitcode}）')
                     break
-        except Exception as error:
-            self._fail(str(error))
+            return False
         finally:
             if cancellation:
                 cancellation.set()

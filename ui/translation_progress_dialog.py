@@ -1,5 +1,6 @@
 """A compact, live view of real worker events and committed output."""
 
+import math
 import time
 from pathlib import Path
 
@@ -110,6 +111,10 @@ class TranslationProgressDialog(QDialog):
         message = state.get("message", "")
         notice = message or ("已完成的页面会立即保存并显示。尚未翻译的页面暂时保留原文。" if running else
                              "所有选定页面已完成，可导出 PDF。" if state.get("status") == "completed" else "完成的页面会保留；进度按实际保存的页面计算。")
+        if running and state.get("retry_at"):
+            remaining = max(0, math.ceil(state["retry_at"] - time.monotonic()))
+            countdown = f"{remaining} 秒后自动重试" if remaining else "正在自动重试"
+            notice = f"{state['retry_reason']}，{countdown}（{state['retry_number']}/{state['retry_limit']}）。"
         # Keep lengthy service errors in the scrollable event log and tooltip.
         self.notice.setText(notice[:100] + "…" if len(notice) > 100 else notice)
         self.notice.setToolTip(notice)

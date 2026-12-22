@@ -81,6 +81,35 @@ def test_next_page_stage_and_failure_keep_partial_visible_and_exportable(app,mon
     close_window(window,monkeypatch)
 
 
+def test_cooldown_shows_countdown_without_failure_or_reset(app,monkeypatch,tmp_path):
+    from core.translation import TranslationThread
+    monkeypatch.setenv('FREEPDF_DATA_DIR',str(tmp_path/'data'))
+    monkeypatch.setenv('FREEPDF_PREVIEW_BACKEND','native')
+    window=MainWindow()
+    window.current_file=str(tmp_path/'paper.pdf')
+    thread=TranslationThread(window.current_file)
+    thread.translation_progress.connect(window.on_translation_progress)
+    thread.translation_failed.connect(window.on_translation_failed)
+    logger=thread.logger
+    logger.start_translation(window.current_file)
+    logger.update_state(completed=1,total=3,page=2)
+    thread._handle_event(dict(type='retry_wait', retry_at=time.monotonic()+19.9,
+                              retry_reason='翻译服务限流', retry_number=1, retry_limit=4,
+                              active=0,finished=7,failed=1))
+    assert not getattr(window,'_progress_dialog',None)
+    window.show_translation_details()
+    app.processEvents()
+    dialog=window._progress_dialog
+    assert '自动重试' in dialog.notice.text() and '限流' in dialog.notice.text()
+    assert '1/4' in dialog.notice.text() and '秒' in dialog.notice.text()
+    assert not dialog.failure_hint.isVisible() and not dialog.resume_button.isVisible()
+    assert dialog.progress.value()==1 and dialog.width()<=420
+    thread._handle_event(dict(type='request_started',active=1,finished=7,failed=1))
+    assert '自动重试' not in dialog.notice.text()
+    assert dialog.progress.value()==1 and logger.get_state()['status']=='running'
+    close_window(window,monkeypatch)
+
+
 def test_progress_details_stay_narrow_with_long_filename_and_service_error(app,monkeypatch,tmp_path):
     install_theme(app)
     monkeypatch.setenv('FREEPDF_DATA_DIR',str(tmp_path/'data'))
