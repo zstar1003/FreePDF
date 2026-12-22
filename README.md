@@ -3,7 +3,7 @@
 </div>
 
 <div align="center">
-  <img src="https://img.shields.io/badge/版本-6.0.2-blue" alt="版本">
+  <img src="https://img.shields.io/badge/版本-6.0.3-blue" alt="版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-AGPL3.0-green" alt="许可证"></a>
   <h4>
     <a href="README.md">🇨🇳 中文</a>
@@ -24,19 +24,21 @@
 
 ## 📦 使用方式
 
-请根据操作系统和预览方式选择下方版本。
+安装包统一从 [GitHub Release](https://github.com/zstar1003/FreePDF/releases/latest) 下载。请根据操作系统和预览方式选择下方版本。
 
 ### 选择哪个版本？
 
 | 安装包 | 预览方式 | 适用情况 |
 | --- | --- | --- |
-| [Windows 标准版(release)](https://github.com/zstar1003/FreePDF/releases/download/v6.0.2/FreePDF_v6.0.2.exe) <br> [Windows 标准版(夸克网盘)](https://pan.quark.cn/s/2a37581325dd)| PDF.js，默认版本 | 通常选择此版本，保留 PDF.js 的阅读工具 |
-| [Windows 原生预览特别版(release)](https://github.com/zstar1003/FreePDF/releases/download/v6.0.2/FreePDF_v6.0.2_Windows_Native.exe)  <br> [Windows 原生预览特别版(夸克网盘)](https://pan.quark.cn/s/9f9b1a3130d9)| 内置 Qt PDF，不包含 WebEngine | 遇到 Qt6WebEngineCore.dll 缺失、浏览器渲染失败或空白预览时，可直接安装此版本 |
-| [macOS ARM64 标准版(release)](https://github.com/zstar1003/FreePDF/releases/download/v6.0.2/FreePDF_v6.0.2_macOS.dmg)  <br> [macOS ARM64 标准版(夸克网盘)](https://pan.quark.cn/s/7575d54d6d4f)| PDF.js | Apple Silicon Mac；使用 Developer ID 签名并通过 Apple 公证 |
+| [Windows 标准版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3.exe) | PDF.js，默认版本 | 通常选择此版本，保留 PDF.js 的阅读工具 |
+| [Windows 原生预览特别版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_Windows_Native.exe) | 内置 Qt PDF，不包含 WebEngine | 遇到 Qt6WebEngineCore.dll 缺失、浏览器渲染失败或空白预览时，可直接安装此版本 |
+| [macOS ARM64 标准版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_macOS.dmg) | PDF.js | Apple Silicon Mac；使用 Developer ID 签名并通过 Apple 公证 |
 
-两个 Windows 安装包均提供翻译、问答、导出和日志功能。原生版会安装为 **FreePDF Native**，可与标准版共存；它的阅读工具以翻页、缩放和适宽为主。标准版预览异常时也会尝试自动切换至原生阅读器。原生版源码位于 [`codex/windows-native-v6.0.2`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.2) 分支；主分支默认 PDF.js。“关于软件”显示当前安装包类型。GitHub Release 提供这三个安装包及 SHA256 校验文件。
+两个 Windows 安装包均提供翻译、问答、导出和日志功能。原生版会安装为 **FreePDF Native**，可与标准版共存；它的阅读工具以翻页、缩放和适宽为主。标准版预览异常时也会尝试自动切换至原生阅读器。原生版源码位于 [`codex/windows-native-v6.0.3`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.3) 分支；主分支默认 PDF.js。“关于软件”显示当前安装包类型。GitHub Release 提供这三个安装包及 SHA256 校验文件。
 
 ### 实时进度与部分译文
+
+Bing、Google、硅基流动、Ollama 和自定义翻译引擎遇到限流、连接中断或临时超时时，FreePDF 会错开请求，每个段落最多自动重试 4 次。点击左下角可查看原因、倒计时和重试次数。等待时可以随时点击“停止并保留”。如果请求持续卡住，FreePDF 会尝试从上次保存的页面继续，整份文档最多自动恢复 2 次。
 
 点击左下角状态文字、翻译进度条或百分比，可打开小型进度详情窗口，查看当前步骤、当前页、已保存页数、段落处理情况和等待时间。进度只按实际保存的页面增长。 详情窗口采用更紧凑的宽度，长文件名和错误信息会自动换行。翻译失败时，点击详情中的“引擎配置”，切换引擎并使用“测试连接”确认可用后重试。
 

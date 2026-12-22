@@ -6,7 +6,7 @@
 
 <div align="center">
 
-<img src="https://img.shields.io/badge/版-6.0.2-blue" alt="版">
+<img src="https://img.shields.io/badge/版-6.0.3-blue" alt="版">
 
 <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-AGPL3.0-green" alt="许可证"></a>
 
@@ -38,13 +38,15 @@ Download all installers from [GitHub Release](https://github.com/zstar1003/FreeP
 
 | Package | Reader | When to choose it |
 | --- | --- | --- |
-| [Windows standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.2/FreePDF_v6.0.2.exe) | PDF.js (default) | Recommended for regular use and the PDF.js reading tools |
-| [Windows native preview edition](https://github.com/zstar1003/FreePDF/releases/download/v6.0.2/FreePDF_v6.0.2_Windows_Native.exe) | Qt PDF, without WebEngine | Choose it if WebEngine DLL errors or blank previews occur |
-| [macOS ARM64 standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.2/FreePDF_v6.0.2_macOS.dmg) | PDF.js | Apple Silicon; Developer ID signed and Apple notarized |
+| [Windows standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3.exe) | PDF.js (default) | Recommended for regular use and the PDF.js reading tools |
+| [Windows native preview edition](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_Windows_Native.exe) | Qt PDF, without WebEngine | Choose it if WebEngine DLL errors or blank previews occur |
+| [macOS ARM64 standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_macOS.dmg) | PDF.js | Apple Silicon; Developer ID signed and Apple notarized |
 
-Both Windows packages include translation, Q&A, export and diagnostic logs. The native edition installs as **FreePDF Native** alongside the standard edition and provides page navigation, zoom and fit-to-width controls. The standard edition also attempts native recovery when PDF.js fails. The native source is in the [`codex/windows-native-v6.0.2`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.2) branch; main defaults to PDF.js. About identifies the installed edition. GitHub Release includes all three packages and SHA256 checksums.
+Both Windows packages include translation, Q&A, export and diagnostic logs. The native edition installs as **FreePDF Native** alongside the standard edition and provides page navigation, zoom and fit-to-width controls. The standard edition also attempts native recovery when PDF.js fails. The native source is in the [`codex/windows-native-v6.0.3`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.3) branch; main defaults to PDF.js. About identifies the installed edition. GitHub Release includes all three packages and SHA256 checksums.
 
 ### Live progress and partial translations
+
+FreePDF staggers requests when Bing, Google, SiliconFlow, Ollama or a custom translation service times out, loses its connection or limits requests. It retries up to four times per paragraph. Click the progress indicator at the bottom left to see the reason, countdown and retry count. You can stop and keep saved pages at any time. If a request hangs, FreePDF can restart from the last checkpoint up to twice per document.
 
 Click the bottom-left status, progress bar or percentage to open live details: actual stage, current page, saved pages, paragraph processing and waiting time. Progress advances only after pages are saved. The compact details window wraps long filenames and errors. After a translation failure, use Engine configuration to switch the translation engine and Test connection before retrying.
 

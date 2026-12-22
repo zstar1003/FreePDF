@@ -730,7 +730,7 @@ wheels = [
 
 [[package]]
 name = "freepdf"
-version = "6.0.2"
+version = "6.0.3"
 source = { virtual = "." }
 dependencies = [
     { name = "aiofiles" },
