@@ -66,6 +66,18 @@ def test_retry_exhaustion_is_bounded_without_publishing_payload(monkeypatch):
     assert events[-1]['active'] == 0 and events[-1]['finished'] == 0
 
 
+@pytest.mark.parametrize('error', [requests.ReadTimeout(), httpx.ReadTimeout('text'), service_error(504)])
+def test_timeout_remains_identifiable_when_queued_paragraphs_stop(error, monkeypatch):
+    monkeypatch.setattr(retry, 'retry_delay', lambda *args: 0)
+    worker = retry.ParagraphRequests(lambda event: None, threading.Event())
+    def slow():
+        raise error
+    with pytest.raises(retry.TranslationTimeout):
+        worker.run(slow)
+    with pytest.raises(retry.TranslationTimeout):
+        worker.run(lambda: pytest.fail('queued requests must stop'))
+
+
 def test_concurrent_paragraphs_share_cooldown_and_restart_at_distinct_times(monkeypatch):
     monkeypatch.setattr(retry, 'retry_delay', lambda *args: .1)
     paused = threading.Event()

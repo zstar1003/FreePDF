@@ -7,6 +7,7 @@ import requests
 
 from utils.diagnostics import register_secrets
 from utils.qa_endpoint import resolve_qa_endpoint
+from utils.web_translation import probe_translation
 
 try:
     from markdown_it import MarkdownIt
@@ -14,11 +15,9 @@ try:
     MARKDOWN_AVAILABLE = True
 except ImportError:
     MARKDOWN_AVAILABLE = False
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal
-from PyQt6.QtCore import QTimer as _QTimer
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QColor, QDesktopServices, QPainter
 from PyQt6.QtWidgets import (
-    QApplication,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -410,9 +409,62 @@ class DragDropOverlay(QWidget):
         self.hide()
 
 
+SILICONFLOW_INVITE_URL = "https://cloud.siliconflow.cn/i/bjDoFhPf"
+SILICONFLOW_TRANSLATION_MODEL = "tencent/Hunyuan-MT-7B"
+
+
+def _engine_combo(*, qa=False):
+    combo = QComboBox()
+    if qa:
+        combo.addItem("关闭", "关闭")
+    else:
+        combo.addItem("Bing", "bing")
+        combo.addItem("Google", "google")
+    combo.addItem("硅基流动", "silicon")
+    combo.addItem("Ollama", "ollama")
+    combo.addItem("自定义", "自定义")
+    combo.setObjectName("engineSelector")
+    combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+    combo.setMinimumWidth(200)
+    return combo
+
+
+def _silicon_fields(form, config, *, qa=False):
+    saved = config.get("service") == "silicon"
+    envs = config.get("envs", {}) if saved else {}
+    key = QLineEdit()
+    key.setPlaceholderText("请输入硅基流动 API Key")
+    key.setEchoMode(QLineEdit.EchoMode.Password)
+    key.setText(envs.get("SILICON_API_KEY", ""))
+    model = QLineEdit()
+    example = "Qwen/Qwen2.5-7B-Instruct" if qa else SILICONFLOW_TRANSLATION_MODEL
+    model.setPlaceholderText(f"例如 {example}")
+    model.setText(envs.get("SILICON_MODEL", "") if saved or qa else example)
+    form.addRow("API Key:", key)
+    form.addRow("模型:", model)
+    return key, model
+
+
+def _add_test_row(form, button, service):
+    if service != "silicon":
+        form.addRow("", button)
+        return
+    link = QLabel(f'<a href="{SILICONFLOW_INVITE_URL}" style="color: #126d66">获取 API Key</a>')
+    link.setObjectName("siliconInvite")
+    link.setToolTip("前往硅基流动，注册时会使用 FreePDF 作者的邀请码。")
+    link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+    link.linkActivated.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
+    row = QHBoxLayout()
+    row.setSpacing(14)
+    row.addWidget(button, 1)
+    row.addWidget(link)
+    form.addRow("", row)
+
+
 class TranslationConfigDialog(QDialog):
-    connection_test_finished = pyqtSignal(object, bool, str)
     """引擎配置对话框"""
+
+    connection_test_finished = pyqtSignal(object, bool, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -517,11 +569,9 @@ class TranslationConfigDialog(QDialog):
         basic_layout.setVerticalSpacing(15)
 
         # 翻译引擎选择
-        self.service_combo = QComboBox()
-        self.service_combo.addItems(["bing", "google", "silicon", "ollama", "自定义"])
-        self.service_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.service_combo.setMinimumWidth(200)
-        self.service_combo.currentTextChanged.connect(self.on_service_changed)
+        self.service_combo = _engine_combo()
+        self.service_combo.currentIndexChanged.connect(
+            lambda: self.on_service_changed(self.service_combo.currentData()))
         basic_layout.addRow("翻译引擎:", self.service_combo)
 
         # 语言映射字典
@@ -583,11 +633,9 @@ class TranslationConfigDialog(QDialog):
         qa_layout.setVerticalSpacing(15)
 
         # 问答引擎选择
-        self.qa_service_combo = QComboBox()
-        self.qa_service_combo.addItems(["关闭", "silicon", "ollama", "自定义"])
-        self.qa_service_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.qa_service_combo.setMinimumWidth(200)
-        self.qa_service_combo.currentTextChanged.connect(self.on_qa_service_changed)
+        self.qa_service_combo = _engine_combo(qa=True)
+        self.qa_service_combo.currentIndexChanged.connect(
+            lambda: self.on_qa_service_changed(self.qa_service_combo.currentData()))
         qa_layout.addRow("问答引擎:", self.qa_service_combo)
 
         right_layout.addWidget(qa_group)
@@ -674,8 +722,8 @@ class TranslationConfigDialog(QDialog):
         main_layout.addLayout(button_layout)
 
         # 初始化显示
-        self.on_service_changed(self.service_combo.currentText())
-        self.on_qa_service_changed(self.qa_service_combo.currentText())
+        self.on_service_changed(self.service_combo.currentData())
+        self.on_qa_service_changed(self.qa_service_combo.currentData())
 
     def open_diagnostics(self):
         from ui.diagnostics_dialog import DiagnosticsDialog
@@ -689,14 +737,8 @@ class TranslationConfigDialog(QDialog):
             self.qa_env_layout.removeRow(0)
 
         if service == "silicon":
-            # 创建Silicon问答配置控件
-            self.qa_silicon_api_key = QLineEdit()
-            self.qa_silicon_api_key.setPlaceholderText("请输入Silicon API Key")
-            self.qa_silicon_model = QLineEdit()
-            self.qa_silicon_model.setPlaceholderText("例如: Qwen/Qwen2.5-7B-Instruct")
-
-            self.qa_env_layout.addRow("API Key:", self.qa_silicon_api_key)
-            self.qa_env_layout.addRow("模型:", self.qa_silicon_model)
+            self.qa_silicon_api_key, self.qa_silicon_model = _silicon_fields(
+                self.qa_env_layout, self.current_qa_config, qa=True)
             self.qa_test_btn = QPushButton("测试连接")
             self.qa_test_btn.clicked.connect(self._test_qa_connection)
             self.qa_test_btn.setStyleSheet("""
@@ -716,7 +758,7 @@ class TranslationConfigDialog(QDialog):
                     color: #efefef;
                 }
             """)
-            self.qa_env_layout.addRow("", self.qa_test_btn)
+            _add_test_row(self.qa_env_layout, self.qa_test_btn, service)
         elif service == "ollama":
             # 创建Ollama问答配置控件
             self.qa_ollama_host = QLineEdit()
@@ -800,14 +842,8 @@ class TranslationConfigDialog(QDialog):
             self.env_layout.removeRow(0)
 
         if service == "silicon":
-            # 创建Silicon配置控件
-            self.silicon_api_key = QLineEdit()
-            self.silicon_api_key.setPlaceholderText("请输入Silicon API Key")
-            self.silicon_model = QLineEdit()
-            self.silicon_model.setPlaceholderText("例如: Qwen/Qwen2.5-7B-Instruct")
-
-            self.env_layout.addRow("API Key:", self.silicon_api_key)
-            self.env_layout.addRow("模型:", self.silicon_model)
+            self.silicon_api_key, self.silicon_model = _silicon_fields(
+                self.env_layout, self.current_config)
         elif service == "ollama":
             # 创建Ollama配置控件
             self.ollama_host = QLineEdit()
@@ -867,7 +903,7 @@ class TranslationConfigDialog(QDialog):
             }
         """)
         self.trans_test_btn.clicked.connect(self._test_trans_connection)
-        self.env_layout.addRow("", self.trans_test_btn)
+        _add_test_row(self.env_layout, self.trans_test_btn, service)
 
     def load_current_config(self):
         """加载当前配置"""
@@ -898,7 +934,7 @@ class TranslationConfigDialog(QDialog):
                         self.current_config.update(full_config["translation"])
                     if "qa_engine" in full_config:
                         self.current_qa_config.update(full_config["qa_engine"])
-                print(f"配置加载成功")
+                print("配置加载成功")
             except Exception as e:
                 print(f"读取配置失败: {e}")
 
@@ -910,7 +946,7 @@ class TranslationConfigDialog(QDialog):
 
         # 收集配置，将显示名称转换为代码
         config = {
-            "service": self.service_combo.currentText(),
+            "service": self.service_combo.currentData(),
             "lang_in": self.lang_code_map.get(self.lang_in_combo.currentText(), "en"),
             "lang_out": self.lang_code_map.get(self.lang_out_combo.currentText(), "zh"),
             "envs": {},
@@ -956,7 +992,7 @@ class TranslationConfigDialog(QDialog):
                 print(f"读取现有配置失败: {e}")
 
         # 收集问答引擎配置
-        qa_config = {"service": self.qa_service_combo.currentText(), "envs": {}}
+        qa_config = {"service": self.qa_service_combo.currentData(), "envs": {}}
 
         # 收集问答引擎环境变量
         qa_service = qa_config["service"]
@@ -1004,7 +1040,7 @@ class TranslationConfigDialog(QDialog):
         try:
             with open(config_file, "w", encoding="utf-8") as f:
                 json.dump(full_config, f, indent=4, ensure_ascii=False)
-            print(f"配置保存成功")
+            print("配置保存成功")
         except Exception as e:
             print(f"保存配置失败: {e}")
             from PyQt6.QtWidgets import QMessageBox
@@ -1017,7 +1053,7 @@ class TranslationConfigDialog(QDialog):
     def apply_current_config(self):
         """应用当前配置到UI"""
         # 设置服务
-        index = self.service_combo.findText(self.current_config.get("service", "bing"))
+        index = self.service_combo.findData(self.current_config.get("service", "bing"))
         if index >= 0:
             self.service_combo.setCurrentIndex(index)
 
@@ -1036,10 +1072,6 @@ class TranslationConfigDialog(QDialog):
 
         # 设置环境变量
         envs = self.current_config.get("envs", {})
-        if hasattr(self, "silicon_api_key") and "SILICON_API_KEY" in envs:
-            self.silicon_api_key.setText(envs["SILICON_API_KEY"])
-        if hasattr(self, "silicon_model") and "SILICON_MODEL" in envs:
-            self.silicon_model.setText(envs["SILICON_MODEL"])
         if hasattr(self, "ollama_host") and "OLLAMA_HOST" in envs:
             self.ollama_host.setText(envs["OLLAMA_HOST"])
         if hasattr(self, "ollama_model") and "OLLAMA_MODEL" in envs:
@@ -1059,16 +1091,12 @@ class TranslationConfigDialog(QDialog):
 
         # 设置问答引擎
         qa_service = self.current_qa_config.get("service", "关闭")
-        index = self.qa_service_combo.findText(qa_service)
+        index = self.qa_service_combo.findData(qa_service)
         if index >= 0:
             self.qa_service_combo.setCurrentIndex(index)
 
         # 设置问答引擎环境变量
         qa_envs = self.current_qa_config.get("envs", {})
-        if hasattr(self, "qa_silicon_api_key") and "SILICON_API_KEY" in qa_envs:
-            self.qa_silicon_api_key.setText(qa_envs["SILICON_API_KEY"])
-        if hasattr(self, "qa_silicon_model") and "SILICON_MODEL" in qa_envs:
-            self.qa_silicon_model.setText(qa_envs["SILICON_MODEL"])
         if hasattr(self, "qa_ollama_host") and "OLLAMA_HOST" in qa_envs:
             self.qa_ollama_host.setText(qa_envs["OLLAMA_HOST"])
         if hasattr(self, "qa_ollama_model") and "OLLAMA_MODEL" in qa_envs:
@@ -1102,7 +1130,13 @@ class TranslationConfigDialog(QDialog):
 
     # ================== 连接测试 ==================
     def _test_trans_connection(self):
-        service = self.service_combo.currentText()
+        service = self.service_combo.currentData()
+        if service in ("bing", "google"):
+            self._perform_connection_test(service, "", {}, languages=(
+                self.lang_code_map[self.lang_in_combo.currentText()],
+                self.lang_code_map[self.lang_out_combo.currentText()],
+            ))
+            return
         url = ""
         headers = {}
         expect_model = None
@@ -1154,10 +1188,6 @@ class TranslationConfigDialog(QDialog):
                 headers["Authorization"] = (
                     f"Bearer {self.custom_api_key.text().strip()}"
                 )
-        elif service == "bing":
-            url = "https://www.bing.com/translator"
-        elif service == "google":
-            url = "https://translate.google.com/m"
 
         # 检查需要模型的服务是否填写了模型
         if service in ("silicon", "ollama", "openai", "自定义") and not expect_model:
@@ -1174,7 +1204,7 @@ class TranslationConfigDialog(QDialog):
 
     def _test_qa_connection(self):
         endpoint = None
-        service = self.qa_service_combo.currentText()
+        service = self.qa_service_combo.currentData()
         url = ""
         headers = {}
         expect_model = None
@@ -1224,34 +1254,23 @@ class TranslationConfigDialog(QDialog):
         )
 
     def _perform_connection_test(
-        self, service, url, headers, expect_model=None, is_qa=False, endpoint=None
+        self, service, url, headers, expect_model=None, is_qa=False, endpoint=None, languages=None
     ):
         register_secrets(headers)
-        # 按钮引用
         btn = self.qa_test_btn if is_qa else self.trans_test_btn
+        if not btn.isEnabled():
+            return
         btn.setEnabled(False)
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-
-        # 若网络阻塞，10 秒后强制恢复界面
-        def fallback_restore():
-            try:
-                if btn.isEnabled():
-                    return  # 已恢复
-                btn.setEnabled(True)
-            except RuntimeError:
-                # 按钮已被删除
-                pass
-            finally:
-                QApplication.restoreOverrideCursor()
-
-        _QTimer.singleShot(10000, fallback_restore)
+        btn.setText("试译中…" if languages else "测试中…")
 
         def worker():
             ok = False
             msg = ""
             try:
                 # 针对不同服务发送最小有效请求
-                if service == "ollama" and expect_model and is_qa:
+                if service in ("bing", "google"):
+                    ok, msg = probe_translation(service, *languages)
+                elif service == "ollama" and expect_model and is_qa:
                     # Ollama QA: POST /api/chat (与智能问答一致)
                     chat_url = url.rstrip("/") + "/v1/chat/completions"
                     payload = {
@@ -1351,24 +1370,27 @@ class TranslationConfigDialog(QDialog):
                     ok = r.status_code == 200
                     msg = f"状态码: {r.status_code}" if not ok else ""
                 else:
-                    # 简单 GET/HEAD 测试
-                    print(f"测试基本连接: {url}")
-                    r = requests.get(url, headers=headers, timeout=10)
-                    ok = r.status_code == 200
-                    msg = f"状态码: {r.status_code}" if not ok else ""
+                    msg = "当前引擎不支持连接测试"
             except Exception as e:
-                msg = str(e)
+                msg = "无法完成试译，请稍后再试" if languages else str(e)
 
-            # emit result back to GUI thread
-            self.connection_test_finished.emit(btn, ok, msg)
+            try:
+                self.connection_test_finished.emit(btn, ok, msg)
+            except RuntimeError:
+                pass  # The dialog was destroyed during the request.
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_connection_result(self, btn, ok, msg):
-        QApplication.restoreOverrideCursor()
-        btn.setEnabled(True)
+        try:
+            btn.setText("测试连接")
+            btn.setEnabled(True)
+        except RuntimeError:
+            return  # Changing engines deletes the previous button.
+        if not self.isVisible():
+            return
         if ok:
-            QMessageBox.information(self, "测试连接", "连接成功！")
+            QMessageBox.information(self, "测试连接", msg or "连接成功！")
         else:
             QMessageBox.critical(self, "测试连接", f"连接失败！\n{msg}")
 

@@ -3,7 +3,6 @@ import json
 import threading
 
 import pymupdf
-import pytest
 from utils.incremental_translation import checkpoint_paths, run_translation_job
 
 
@@ -44,6 +43,7 @@ def test_failure_keeps_completed_page_full_document_and_resume(tmp_path):
     run_translation_job(job, events.append, threading.Event(), fake_engine(calls,1))
     partial,manifest=checkpoint_paths(path)
     assert events[-1]['type']=='failed'
+    assert events[-1]['timed_out']
     assert events[-1]['completed']==1
     assert not path.with_name('input-mono.pdf').exists()
     with pymupdf.open(partial) as doc:

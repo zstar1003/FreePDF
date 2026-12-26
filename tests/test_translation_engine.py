@@ -37,7 +37,7 @@ def _exercise_engine(directory):
                          ignore_cache=True))
     # Exercise the application's real parameter preparation and automatic dual
     # export too, with the same preloaded engine/model as normal startup.
-    import json, os, types
+    import json
     data=directory/'data';data.mkdir()
     settings={'translation':{'service':'google','lang_in':'en','lang_out':'zh','envs':{}},'save_dual_file':True}
     (data/'pdf2zh_config.json').write_text(json.dumps(settings),'utf-8')
@@ -96,7 +96,7 @@ def _exercise_bing_recovery(directory):
         )
         doc.save(path)
     job = dict(input_file=str(path), preview_dir=str(directory / 'previews'),
-               lang_in='en', lang_out='zh', service='bing', envs={}, threads=1,
+               lang_in='en', lang_out='zh', service='bing', envs={}, threads=4,
                font=str(root / 'fonts/SourceHanSerifCN-Regular.ttf'),
                model_path=str(root / 'models/doclayout_yolo_docstructbench_imgsz1024.onnx'))
 
@@ -111,6 +111,7 @@ def _exercise_bing_recovery(directory):
 
     def send(adapter, request, **kwargs):
         calls.append((request.method, kwargs.get('timeout')))
+        assert 'Edg/' not in request.headers['User-Agent']
         if len(calls) == 1:
             raise requests.Timeout('raw-bing-timeout')
         response = requests.Response()
@@ -147,6 +148,97 @@ def _exercise_bing_recovery(directory):
     for file in (checkpoint['preview_path'], events[-1][1]['path']):
         with pymupdf.open(file) as doc:
             assert '重试成功' in doc[0].get_text()
+
+
+def _exercise_web_requests(directory):
+    import json
+    import threading
+    from unittest.mock import patch
+    from urllib.parse import parse_qs
+
+    import pytest
+    import requests
+    from pdfminer.pdfinterp import PDFResourceManager
+    from pdf2zh import high_level
+    from utils.incremental_translation import _translation_engine
+
+    calls = []
+    status = 200
+    result = '正常译文'
+
+    def send(adapter, request, **kwargs):
+        calls.append(request)
+        assert kwargs['timeout'][1] < 120
+        response = requests.Response()
+        response.url = request.url
+        response.request = request
+        response.status_code = 200
+        if request.method == 'GET':
+            response._content = (b'"ig":"private-id" data-iid="test" '
+                                 b'params_AbusePreventionHelper = [0,"fixture",0]')
+        else:
+            response.status_code = status
+            response._content = json.dumps([{'translations': [{'text': result}]}]).encode()
+        return response
+
+    def page(service='bing'):
+        return high_level.TranslateConverter(PDFResourceManager(), lang_in='en', lang_out='zh',
+                                             service=service, thread=4)
+
+    events = []
+    cancel = threading.Event()
+    with patch.object(requests.adapters.HTTPAdapter, 'send', send), \
+            patch('utils.incremental_translation.monotonic', return_value=100) as now, \
+            _translation_engine(events.append, cancel, False):
+        first = page()
+        assert first.thread == 1 and page('google').thread == 4
+        assert first.translator.translate('One.') == result
+        assert all('Edg/' not in r.headers['User-Agent'] for r in calls)
+        assert calls[0].headers['User-Agent'] == calls[1].headers['User-Agent']
+        with patch.object(cancel, 'wait', return_value=False) as wait:
+            assert first.translator.translate('One.') == result
+            wait.assert_not_called()
+            assert len(calls) == 2
+            now.return_value += .25
+            assert page().translator.translate('Two.') == result
+            wait.assert_called_once_with(.75)
+        now.return_value += 2
+        status = 403
+        with pytest.raises(RuntimeError) as caught:
+            first.translator.translate('Three.')
+        message = str(caught.value)
+        assert 'Bing' in message and '403' in message
+        assert '密钥' not in message and 'private-id' not in message
+        with pytest.raises(RuntimeError, match='403'):
+            first.translator.translate('Queued after failure.')
+        assert not any(e['type'] == 'retry_wait' for e in events)
+        assert all('bing.com/' in r.url for r in calls)
+        assert sum(r.method == 'POST' for r in calls) == 3
+
+    status = 200
+    calls.clear()
+    with patch.object(requests.adapters.HTTPAdapter, 'send', send), \
+            patch('utils.incremental_translation.monotonic', return_value=100), \
+            _translation_engine(events.append, cancel, False):
+        translator = page().translator
+        assert translator.translate('Four.') == result
+        with patch.object(cancel, 'wait', return_value=True), pytest.raises(RuntimeError, match='停止'):
+            translator.translate('Stopped while waiting.')
+        assert len(calls) == 2
+
+    from utils.web_translation import probe_translation
+    with patch.object(requests.adapters.HTTPAdapter, 'send', send):
+        for status, result, expected in [(200, '你好', True), (403, '拒绝', False), (200, '  ', False)]:
+            calls.clear()
+            ok, message = probe_translation('bing', 'ja', 'zh')
+            assert ok is expected, message
+            assert [r.method for r in calls] == ['GET', 'POST']
+            assert all('Edg/' not in r.headers['User-Agent'] for r in calls)
+            data = parse_qs(calls[1].body)
+            assert data['fromLang'] == ['ja'] and data['to'] == ['zh-Hans']
+            assert 'private-id' not in message and '密钥' not in message
+            if status == 403:
+                assert '403' in message
 
 
 def _exercise_openai(directory):
@@ -200,6 +292,10 @@ def test_bing_job_recovers_from_timeout_rate_limit_and_malformed_response(tmp_pa
     _run_isolated(tmp_path, 'bing')
 
 
+def test_bing_pacing_cache_and_real_connection_test(tmp_path):
+    _run_isolated(tmp_path, 'web')
+
+
 def test_openai_limit_uses_visible_retry_and_quota_fails_immediately(tmp_path):
     _run_isolated(tmp_path, 'openai')
 
@@ -207,7 +303,8 @@ def test_openai_limit_uses_visible_retry_and_quota_fails_immediately(tmp_path):
 if __name__=='__main__':
     from unittest.mock import patch
     sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
-    exercise = {'google': _exercise_engine, 'bing': _exercise_bing_recovery, 'openai': _exercise_openai}[sys.argv[2]]
+    exercise = {'google': _exercise_engine, 'bing': _exercise_bing_recovery,
+                'web': _exercise_web_requests, 'openai': _exercise_openai}[sys.argv[2]]
     # pdf2zh creates a persistent database at import time, even for ignore_cache=True.
     directory = Path(sys.argv[1])
     expand = os.path.expanduser

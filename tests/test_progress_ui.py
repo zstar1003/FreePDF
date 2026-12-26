@@ -1,5 +1,4 @@
 import time
-from pathlib import Path
 import pymupdf
 from PyQt6.QtCore import Qt, QEvent, QCoreApplication
 from PyQt6.QtTest import QTest
@@ -70,6 +69,8 @@ def test_next_page_stage_and_failure_keep_partial_visible_and_exportable(app,mon
     assert window.right_pdf_widget.diagnostic_state()['stage']!='message'
     dialog=window._progress_dialog
     assert dialog.failure_hint.isVisible() and '测试连接' in dialog.failure_hint.text()
+    logger.update_state(service='bing', message='Bing 拒绝了翻译请求（HTTP 403），请稍后再试')
+    assert '切换' not in dialog.failure_hint.text() and '继续翻译' in dialog.failure_hint.text()
     opened=[]
     monkeypatch.setattr(window,'open_config',lambda:opened.append(not dialog.isVisible()))
     QTest.mouseClick(dialog.engine_button,Qt.MouseButton.LeftButton)
@@ -130,3 +131,41 @@ def test_progress_details_stay_narrow_with_long_filename_and_service_error(app,m
     for label in (dialog.stage,dialog.filename,dialog.notice,dialog.failure_hint):
         assert label.height()>=label.heightForWidth(label.width())
     close_window(window,monkeypatch)
+
+
+def test_timeout_guidance_depends_on_engine_and_saved_pages(app, monkeypatch, tmp_path):
+    from core.translation import TranslationThread
+
+    install_theme(app)
+    monkeypatch.setenv('FREEPDF_DATA_DIR', str(tmp_path/'data'))
+    monkeypatch.setenv('FREEPDF_PREVIEW_BACKEND', 'native')
+    window = MainWindow()
+    window.current_file = str(tmp_path/'paper.pdf')
+    thread = TranslationThread(window.current_file)
+    logger = thread.logger
+    logger.start_translation(window.current_file)
+    logger.update_state(service='bing', completed=2, total=8, page=3)
+    window.show_translation_details()
+    dialog = window._progress_dialog
+    thread._handle_event(dict(type='retry_wait', retry_at=time.monotonic()+10, retry_number=2,
+                              retry_limit=4, retry_reason='翻译服务响应超时', active=0))
+    assert '自动重试' in dialog.notice.text() and not dialog.engine_button.isVisible()
+    thread._partial = {'completed': 2}
+    thread._handle_event(dict(type='failed', message='翻译服务响应超时，自动重试 4 次后仍未恢复',
+                              timed_out=True))
+    app.processEvents()
+    assert dialog.engine_button.isVisible() and dialog.failure_hint.isVisible()
+    assert '硅基流动' in dialog.failure_hint.text() and 'API Key' in dialog.failure_hint.text()
+    assert '测试连接' in dialog.failure_hint.text() and '重新翻译' in dialog.failure_hint.text()
+    assert dialog.failure_hint.height() >= dialog.failure_hint.heightForWidth(dialog.failure_hint.width())
+    assert dialog.width() <= 420 and dialog.events.height() >= 100
+    assert logger.get_state()['service'] == 'bing'
+    logger.start_translation(window.current_file)
+    assert not dialog.failure_hint.isVisible()
+    logger.update_state(service='silicon', status='failed', message='已尝试重新连接 2 次，翻译服务仍无响应',
+                        timed_out=True)
+    assert 'Bing' in dialog.failure_hint.text() and '硅基流动' not in dialog.failure_hint.text()
+    assert '重新翻译' not in dialog.failure_hint.text()
+    logger.update_state(message='翻译已停止')
+    assert not dialog.failure_hint.isVisible()
+    close_window(window, monkeypatch)

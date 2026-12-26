@@ -10,6 +10,21 @@ from utils.translation_logger import get_translation_logger
 from ui.theme import style_button
 
 
+def _failure_hint(state):
+    service = state.get("service")
+    if state.get("timed_out"):
+        alternative = ("Bing（无需密钥）" if service == "silicon"
+                       else "硅基流动（需 API Key）")
+        hint = ('在“引擎配置”中测试连接，成功后继续翻译。\n'
+                f'若仍超时，可改用{alternative}。')
+        if state.get("completed"):
+            hint += '\n原配置可从断点继续，换引擎会重新翻译。'
+        return hint
+    if service in ("bing", "google"):
+        return '可在“引擎配置”中点击“测试连接”，试译成功后点击“继续翻译”。'
+    return '可在“引擎配置”中检查或切换翻译引擎，点击“测试连接”确认可用后重试。'
+
+
 class TranslationProgressDialog(QDialog):
     def __init__(self, window):
         super().__init__(window, Qt.WindowType.Tool)
@@ -58,8 +73,8 @@ class TranslationProgressDialog(QDialog):
         self.notice.setTextFormat(Qt.TextFormat.PlainText)
         self.notice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.notice)
-        self.failure_hint = QLabel('点击“引擎配置”，切换翻译引擎，并点击“测试连接”确认可用后重试。')
-        self.failure_hint.setObjectName("muted")
+        self.failure_hint = QLabel()
+        self.failure_hint.setTextFormat(Qt.TextFormat.PlainText)
         self.failure_hint.setWordWrap(True)
         self.failure_hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.failure_hint)
@@ -119,6 +134,8 @@ class TranslationProgressDialog(QDialog):
         self.notice.setText(notice[:100] + "…" if len(notice) > 100 else notice)
         self.notice.setToolTip(notice)
         failed = state.get("status") in ("partial", "failed") and bool(message) and not message.startswith("翻译已停止")
+        if failed:
+            self.failure_hint.setText(_failure_hint(state))
         self.failure_hint.setVisible(failed)
         self.engine_button.setVisible(failed)
         lines = [line for line in self.logger.get_all_logs() if any(token in line for token in ("[阶段开始]", "[PROGRESS]", "[ERROR]", "[WARN]"))][-8:]

@@ -135,11 +135,11 @@ class TranslationThread(QThread):
             self.translation_completed.emit(event['path'])
             return True
         elif kind in ('failed', 'stopped'):
-            self._fail(event.get('message', '翻译已停止'))
+            self._fail(event.get('message', '翻译已停止'), timed_out=event.get('timed_out', False))
             return True
         return False
 
-    def _fail(self, message):
+    def _fail(self, message, *, timed_out=False):
         # A worker can be stopped between its atomic save and queue delivery.
         # Recover only this job's committed manifest, never a stale checkpoint.
         if self._job:
@@ -161,9 +161,12 @@ class TranslationThread(QThread):
                 pass
         saved = self._partial['completed'] if self._partial else 0
         if saved:
-            message += f'；已保存 {saved} 页译文，其余页面保留原文。重新导入可继续翻译。'
-        self.logger.update_state(status='partial' if saved else 'failed', stage='翻译已暂停',
-                                 message=message, active=0, retry_at=0)
+            message = message.rstrip('。') + f'。已保存 {saved} 页译文，其余页面保留原文。'
+            if not timed_out:
+                message += '重新导入可继续翻译。'
+        self.logger.update_state(status='partial' if saved else 'failed',
+                                 stage='翻译超时' if timed_out else '翻译已暂停',
+                                 message=message, active=0, retry_at=0, timed_out=timed_out)
         self.logger.end_translation(False, message)
         self.translation_failed.emit(message)
 
@@ -182,7 +185,7 @@ class TranslationThread(QThread):
                 # Only replace a hung network worker, after it has fully
                 # exited. The fresh worker validates and loads the same manifest.
                 if restart >= MAX_STALL_RESTARTS:
-                    self._fail(f'已尝试重新连接 {restart} 次，翻译服务仍无响应')
+                    self._fail(f'已尝试重新连接 {restart} 次，翻译服务仍无响应', timed_out=True)
                     return
                 delay = retry_delay(restart + 1)
                 self._handle_event(dict(type='retry_wait', retry_at=time.monotonic() + delay,

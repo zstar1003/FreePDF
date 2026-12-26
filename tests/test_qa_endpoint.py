@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QPushButton
+from PyQt6.QtWidgets import QPushButton
 
 from core.qa_engine import QAEngineThread
 from ui import components
@@ -63,17 +63,13 @@ def test_connection_test_and_streaming_qa_use_same_endpoint(app, monkeypatch, ho
     # Run the real connection-test worker synchronously, without network or timers.
     monkeypatch.setattr(components.threading, "Thread",
                         lambda target, **kwargs: SimpleNamespace(start=target))
-    monkeypatch.setattr(components._QTimer, "singleShot", lambda *args: None)
     result = Mock()
     button = QPushButton()
     dialog = SimpleNamespace(qa_test_btn=button, connection_test_finished=SimpleNamespace(emit=result))
-    try:
-        components.TranslationConfigDialog._perform_connection_test(
-            dialog, "自定义", host, {"Content-Type": "application/json", "Authorization": "Bearer test-key"},
-            "test-model", is_qa=True, endpoint=endpoint,
-        )
-    finally:
-        QApplication.restoreOverrideCursor()
+    components.TranslationConfigDialog._perform_connection_test(
+        dialog, "自定义", host, {"Content-Type": "application/json", "Authorization": "Bearer test-key"},
+        "test-model", is_qa=True, endpoint=endpoint,
+    )
     assert result.call_args.args[1:] == (True, "")
     test_call = post.call_args
     engine = make_engine(monkeypatch, host, endpoint=endpoint)

@@ -1,8 +1,8 @@
 """Page checkpoints owned by an isolated, cancellable translation process."""
 
 from contextlib import ExitStack, contextmanager
-from functools import partial
 from pathlib import Path
+from time import monotonic
 import hashlib
 import json
 import os
@@ -12,7 +12,11 @@ import traceback
 import uuid
 
 from utils.diagnostics import get_logger, redact, register_secrets
-from utils.translation_retry import IncompleteTranslation, ParagraphRequests
+from utils.translation_retry import ParagraphRequests, is_service_timeout
+from utils.web_translation import checked_translation, configure_web_translator
+
+
+BING_REQUEST_INTERVAL = 1.0
 
 
 @contextmanager
@@ -26,14 +30,18 @@ def _translation_engine(emit, cancellation, smoke_test):
     original_converter = high_level.TranslateConverter
     original_retry = converter.retry
     smoke_failures = iter([True])
+    next_bing_request = 0
 
     class JobConverter(original_converter):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             translator = self.translator
+            bing = isinstance(translator, BingTranslator)
+            if bing:
+                # pdf2zh uses this pool size for all paragraphs on a page.
+                self.thread = 1
             if isinstance(translator, (BingTranslator, GoogleTranslator)):
-                session = translator.session
-                session.request = partial(session.request, timeout=(10, 35))
+                configure_web_translator(translator)
             elif isinstance(translator, OpenAITranslator):
                 translator.client.max_retries = 0
                 translator.client.timeout = httpx.Timeout(100, connect=10)
@@ -49,25 +57,23 @@ def _translation_engine(emit, cancellation, smoke_test):
             fetch = translator.do_translate
 
             def checked_fetch(text):
+                nonlocal next_bing_request
                 if smoke_test:
                     if next(smoke_failures, False):
                         raise TimeoutError("offline retry verification")
                     return "这是打包后逐页翻译的验证结果。"
-                try:
-                    result = fetch(text)
-                except (IndexError, KeyError, TypeError, AttributeError) as error:
-                    if isinstance(translator, (BingTranslator, GoogleTranslator, OpenAITranslator, OllamaTranslator)):
-                        raise IncompleteTranslation() from error
-                    raise
-                # Validate before pdf2zh writes its paragraph cache.
-                if result == "IRREPARABLE TRANSLATION ERROR":
-                    raise RuntimeError("翻译服务拒绝了当前段落，请检查翻译语言和引擎配置")
-                if not isinstance(result, str) or not result.strip():
-                    raise IncompleteTranslation()
-                return result
+                if bing:
+                    # One worker, one page at a time. Pace only cache misses
+                    # and carry the deadline across page boundaries.
+                    delay = next_bing_request - monotonic()
+                    if delay > 0 and cancellation.wait(delay):
+                        raise RuntimeError("翻译已停止")
+                    next_bing_request = monotonic() + BING_REQUEST_INTERVAL
+                return checked_translation(fetch, text)
 
             translator.do_translate = checked_fetch
-            translator.translate = lambda *args, **kwargs: requests.run(lambda: translate(*args, **kwargs))
+            translator.translate = lambda *args, **kwargs: requests.run(
+                lambda: translate(*args, **kwargs), translator.name)
 
     try:
         # The converter's default one-second retry loop is unbounded.
@@ -265,6 +271,7 @@ def run_translation_job(job, emit, cancellation, engine=None):
             return
         log.error("translation worker failed: %s\n%s", redact(str(error)), redact(traceback.format_exc()))
         emit({"type": "failed", "message": redact(str(error)), "completed": len(completed),
+              "timed_out": is_service_timeout(error),
               "partial_path": str(partial) if completed and partial.exists() else None})
     finally:
         stack.close()

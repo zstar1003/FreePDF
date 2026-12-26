@@ -74,6 +74,7 @@ def exercise(directory):
         return
     if scenario == 'cancel':
         assert failures[0].startswith('翻译已停止')
+    assert thread.logger.get_state()['timed_out'] == (scenario == 'stall')
     assert (Path(thread._job['preview_dir'])/'attempts').read_text()==('x' if scenario=='cancel' else 'xxx')
     assert failures and '已保存 1 页译文' in failures[0],failures
     assert thread.logger.get_state()['status']=='partial'

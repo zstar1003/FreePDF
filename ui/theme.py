@@ -2,7 +2,7 @@
 
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt
 from PyQt6.QtGui import QIcon, QPixmap
-from PyQt6.QtWidgets import QApplication, QComboBox, QDialog, QFrame, QLabel, QPushButton, QWidget
+from PyQt6.QtWidgets import QComboBox, QDialog, QFrame, QLabel, QPushButton, QWidget
 from utils.resources import resource_path
 
 STYLE = """
@@ -29,6 +29,10 @@ QLineEdit, QSpinBox, QComboBox { background: white; padding: 7px 10px; border: 1
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #187d74; }
 QComboBox::drop-down { border: 0; width: 24px; }
 QComboBox QAbstractItemView { background: white; selection-background-color: #dcefeb; selection-color: #19343e; padding: 5px; }
+QComboBox#engineSelector { combobox-popup: 0; }
+QComboBox#engineSelector QAbstractItemView { border: 1px solid #aecac9; border-radius: 6px; padding: 4px; outline: 0; }
+QComboBox#engineSelector QAbstractItemView::item { padding: 5px 8px; border-radius: 4px; }
+QComboBox#engineSelector QAbstractItemView::item:selected { color: #0b5954; background: #dcefeb; }
 QGroupBox { background: white; border: 1px solid #d6e1e5; border-radius: 10px; margin-top: 14px; padding: 18px 14px 12px; font-weight: 600; }
 QGroupBox::title { subcontrol-origin: margin; left: 16px; padding: 0 5px; }
 QTextEdit, QTextBrowser, QListWidget, QTableWidget { background: #ffffff; border: 1px solid #d6e1e5; border-radius: 8px; padding: 9px; selection-background-color: #dcefeb; }
@@ -87,7 +91,7 @@ def style_button(button, icon=None, primary=False, quiet=False):
 
 def polish_window(window):
     """Replace legacy per-control styling without overriding custom painted widgets."""
-    from PyQt6.QtWidgets import QAbstractButton, QLineEdit, QGroupBox, QTextEdit, QProgressBar
+    from PyQt6.QtWidgets import QLineEdit, QGroupBox, QTextEdit, QProgressBar
     for widget in [window, *window.findChildren(QWidget)]:
         if isinstance(widget, (QPushButton, QComboBox, QLineEdit, QGroupBox, QTextEdit, QProgressBar)):
             widget.setStyleSheet("")
