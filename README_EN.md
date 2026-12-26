@@ -6,7 +6,7 @@
 
 <div align="center">
 
-<img src="https://img.shields.io/badge/版-6.0.3-blue" alt="版">
+<img src="https://img.shields.io/badge/版-6.0.4-blue" alt="版">
 
 <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-AGPL3.0-green" alt="许可证"></a>
 
@@ -38,17 +38,17 @@ Download all installers from [GitHub Release](https://github.com/zstar1003/FreeP
 
 | Package | Reader | When to choose it |
 | --- | --- | --- |
-| [Windows standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3.exe) | PDF.js (default) | Recommended for regular use and the PDF.js reading tools |
-| [Windows native preview edition](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_Windows_Native.exe) | Qt PDF, without WebEngine | Choose it if WebEngine DLL errors or blank previews occur |
-| [macOS ARM64 standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_macOS.dmg) | PDF.js | Apple Silicon; Developer ID signed and Apple notarized |
+| [Windows standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.4/FreePDF_v6.0.4.exe) | PDF.js (default) | Recommended for regular use and the PDF.js reading tools |
+| [Windows native preview edition](https://github.com/zstar1003/FreePDF/releases/download/v6.0.4/FreePDF_v6.0.4_Windows_Native.exe) | Qt PDF, without WebEngine | Choose it if WebEngine DLL errors or blank previews occur |
+| [macOS ARM64 standard](https://github.com/zstar1003/FreePDF/releases/download/v6.0.4/FreePDF_v6.0.4_macOS.dmg) | PDF.js | Apple Silicon; Developer ID signed and Apple notarized |
 
-Both Windows packages include translation, Q&A, export and diagnostic logs. The native edition installs as **FreePDF Native** alongside the standard edition and provides page navigation, zoom and fit-to-width controls. The standard edition also attempts native recovery when PDF.js fails. The native source is in the [`codex/windows-native-v6.0.3`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.3) branch; main defaults to PDF.js. About identifies the installed edition. GitHub Release includes all three packages and SHA256 checksums.
+Both Windows packages include translation, Q&A, export and diagnostic logs. The native edition installs as **FreePDF Native** alongside the standard edition and provides page navigation, zoom and fit-to-width controls. The standard edition also attempts native recovery when PDF.js fails. The native source is in the [`codex/windows-native-v6.0.4`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.4) branch; main defaults to PDF.js. About identifies the installed edition. GitHub Release includes all three packages and SHA256 checksums.
 
 ### Live progress and partial translations
 
 FreePDF staggers requests when Bing, Google, SiliconFlow, Ollama or a custom translation service times out, loses its connection or limits requests. It retries up to four times per paragraph. Click the progress indicator at the bottom left to see the reason, countdown and retry count. You can stop and keep saved pages at any time. If a request hangs, FreePDF can restart from the last checkpoint up to twice per document.
 
-Click the bottom-left status, progress bar or percentage to open live details: actual stage, current page, saved pages, paragraph processing and waiting time. Progress advances only after pages are saved. The compact details window wraps long filenames and errors. After a translation failure, use Engine configuration to switch the translation engine and Test connection before retrying.
+Click the bottom-left status, progress bar or percentage to open live details: actual stage, current page, saved pages, paragraph processing and waiting time. Progress advances only after pages are saved. The compact details window wraps long filenames and errors. After a failure, open Engine configuration and select Test connection. Once it succeeds, select Continue translation. Retries always use the selected engine.
 
 Each completed page is saved and displayed immediately. A timeout, error or “Stop and keep” preserves completed work for reading and export. `name-partial-mono.pdf` preserves the original page count and order; pending pages retain their original contents. `name-partial.freepdf.json` stores the checkpoint. Use “Continue translation” in the progress window or reimport the same PDF to resume when the source and translation settings match. Keep both checkpoint files until completion.
 
@@ -100,7 +100,7 @@ Configuration File (pdf2zh_config.json) Example:
 
 "translation": {
 
-"service": "bing", // Translation engine, options: bing, google, silicon, ollama, custom
+"service": "bing", // Translation engine, options: bing, google, silicon, ollama, 自定义
 
 "lang_in": "en", // Source language, options: en, zh, ja, ko, zh-TW
 
@@ -124,22 +124,22 @@ Configuration File (pdf2zh_config.json) Example:
 
 // Custom example:
 
-// "CUSTOM_HOST": "https://api.xxx.com",
+// "OPENAI_BASE_URL": "https://open.bigmodel.cn/api/paas/v4/",
 
-// "CUSTOM_KEY": "Your Key",
+// "OPENAI_API_KEY": "Your Zhipu API key",
 
-// "CUSTOM_MODEL": "Model Name"
+// "OPENAI_MODEL": "glm-4.7-flash"
 
 }
 },
 
 "qa_engine": {
 
-"service": "Off", // Question answering engine, options: Off, Silicon, Ollama, Custom
+"service": "关闭", // Q&A options: 关闭, silicon, ollama, 自定义
 
 "envs": {
 
-// Configuration method is the same as above
+// Custom Q&A uses CUSTOM_HOST, CUSTOM_KEY and CUSTOM_MODEL
 
 }
 },
@@ -171,11 +171,11 @@ Configuration File (pdf2zh_config.json) Example:
 
 - `translation.lang_in`/`lang_out`: Source/target language, supporting en (English), zh (Chinese), ja (Japanese), ko (Korean), and zh-TW (Traditional Chinese).
 
-- `translation.envs`: API parameters for different translation engines. The configuration method is exactly the same as `qa_engine.envs` below; see the typical configuration example below for details.
+- `translation.envs` holds translation settings. Custom translation uses `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `OPENAI_MODEL`.
 
 - `qa_engine.service`: Question answering engine, supporting off, silicon, ollama, and custom.
 
-- `qa_engine.envs`: API parameters for different question answering engines. The configuration method is exactly the same as `translation.envs` above; see the typical configuration example below for details.
+- `qa_engine.envs` holds the [Q&A engine settings](docs/custom-qa.md).
 
 - `qa_settings.pages`: The range of PDF pages analyzed during question answering, formatted as "1-5,8,10-15".
 
@@ -189,52 +189,55 @@ Configuration File (pdf2zh_config.json) Example:
 
 #### Typical Configuration Example
 
-- **Silicon-based Flow Translation/Question Answering**:
+**SiliconFlow translation and Q&A**
 
-``json
-
-"service": "silicon",
-
-"envs": {
-
-"SILICON_API_KEY": "Your API Key",
-
-"SILICON_MODEL": "Qwen/Qwen2.5-7B-Instruct"
-
-}
-``
-- **Ollama Local Large Model**:
-
-``json
-
-"service": "ollama",
-
-"envs": {
-
-"OLLAMA_HOST": "http://127.0.0.1:11434",
-
-"OLLAMA_MODEL": "deepseek-r1:1.5b"
-
-}
-``
-- **Custom OpenAI Compatible API**:
-
-``json
-
-"service": "Custom",
-
-"envs": {
-
-"CUSTOM_HOST": "https://api.xxx.com",
-
-"CUSTOM_KEY": "Your Key",
-
-"CUSTOM_MODEL": "Model Name"
-
+```json
+{
+  "service": "silicon",
+  "envs": {
+    "SILICON_API_KEY": "Your API key",
+    "SILICON_MODEL": "Qwen/Qwen2.5-7B-Instruct"
+  }
 }
 ```
 
-> Whether for translation or Q&A, the envs field is filled in exactly the same way; only the corresponding parameters need to be filled in according to the selected engine.
+**Local Ollama model**
+
+```json
+{
+  "service": "ollama",
+  "envs": {
+    "OLLAMA_HOST": "http://127.0.0.1:11434",
+    "OLLAMA_MODEL": "deepseek-r1:1.5b"
+  }
+}
+```
+
+**Custom translation with Zhipu**
+
+```json
+{
+  "service": "自定义",
+  "envs": {
+    "OPENAI_BASE_URL": "https://open.bigmodel.cn/api/paas/v4/",
+    "OPENAI_API_KEY": "Your Zhipu API key",
+    "OPENAI_MODEL": "glm-4.7-flash"
+  }
+}
+```
+
+**Custom Q&A**
+
+```json
+{
+  "service": "自定义",
+  "envs": {
+    "CUSTOM_HOST": "https://example.com/v1",
+    "CUSTOM_KEY": "Your API key",
+    "CUSTOM_MODEL": "Model name"
+  }
+}
+```
 
 > It is recommended to edit the configuration file with Notepad/VSCode, etc. Note that JSON format should not have comments; all comments are for reference only.
 
@@ -243,7 +246,7 @@ Optional Translation Engines:
 
 - Bing Translation (Default)
 
-Selecting Bing as the translation engine requires no additional parameters.
+Select Bing to translate without an API key. In the current source build, each job starts Bing requests one paragraph at a time, at least one second apart. Cached paragraphs skip the wait. For Bing and Google, Test connection translates a built-in sample in the selected language pair without reading the PDF. If Bing returns HTTP 403, try again later and resume after a successful test.
 
 - Google Translate
 
@@ -251,7 +254,7 @@ Selecting Google as the translation engine requires no additional parameters.
 
 - Silicon-based Translation
 
-Selecting Silicon as the translation engine requires additional configuration of the [Silicon Flow](https://cloud.siliconflow.cn/i/bjDoFhPf) API Key and the specific chat model.
+In Engine configuration, select SiliconFlow (硅基流动, config value `silicon`) and enter your own [SiliconFlow](https://cloud.siliconflow.cn/i/bjDoFhPf) [API key](https://docs.siliconflow.cn/docs/userguide/quickstart). For a new translation setup, FreePDF fills in `tencent/Hunyuan-MT-7B`. SiliconFlow currently lists [free input and output](https://www.siliconflow.cn/pricing) for this translation model. [Account verification and rate limits](https://docs.siliconflow.cn/docs/userguide/faqs/rate-limit-and-upgradation) apply.
 
 - Ollama Translation
 
@@ -259,7 +262,7 @@ Choose Ollama as the translation engine. First, deploy a local chat model using 
 
 - Custom Translation
 
-Other custom model engines compliant with the `OpenAi API`, such as Volcano Engine.
+Select Custom (`自定义`) for OpenAI-compatible services. For [Zhipu GLM-4.7-Flash](https://docs.bigmodel.cn/cn/guide/models/free/glm-4.7-flash), enter `https://open.bigmodel.cn/api/paas/v4/` as the [base URL](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction), `glm-4.7-flash` as the model, and your own Zhipu API key.
 
 Supports mutual translation between five languages: Chinese, English, Japanese, Korean, and Traditional Chinese.
 

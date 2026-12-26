@@ -3,7 +3,7 @@
 </div>
 
 <div align="center">
-  <img src="https://img.shields.io/badge/版本-6.0.3-blue" alt="版本">
+  <img src="https://img.shields.io/badge/版本-6.0.4-blue" alt="版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-AGPL3.0-green" alt="许可证"></a>
   <h4>
     <a href="README.md">🇨🇳 中文</a>
@@ -30,17 +30,17 @@
 
 | 安装包 | 预览方式 | 适用情况 |
 | --- | --- | --- |
-| [Windows 标准版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3.exe) | PDF.js，默认版本 | 通常选择此版本，保留 PDF.js 的阅读工具 |
-| [Windows 原生预览特别版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_Windows_Native.exe) | 内置 Qt PDF，不包含 WebEngine | 遇到 Qt6WebEngineCore.dll 缺失、浏览器渲染失败或空白预览时，可直接安装此版本 |
-| [macOS ARM64 标准版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.3/FreePDF_v6.0.3_macOS.dmg) | PDF.js | Apple Silicon Mac；使用 Developer ID 签名并通过 Apple 公证 |
+| [Windows 标准版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.4/FreePDF_v6.0.4.exe) | PDF.js，默认版本 | 通常选择此版本，保留 PDF.js 的阅读工具 |
+| [Windows 原生预览特别版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.4/FreePDF_v6.0.4_Windows_Native.exe) | 内置 Qt PDF，不包含 WebEngine | 遇到 Qt6WebEngineCore.dll 缺失、浏览器渲染失败或空白预览时，可直接安装此版本 |
+| [macOS ARM64 标准版](https://github.com/zstar1003/FreePDF/releases/download/v6.0.4/FreePDF_v6.0.4_macOS.dmg) | PDF.js | Apple Silicon Mac；使用 Developer ID 签名并通过 Apple 公证 |
 
-两个 Windows 安装包均提供翻译、问答、导出和日志功能。原生版会安装为 **FreePDF Native**，可与标准版共存；它的阅读工具以翻页、缩放和适宽为主。标准版预览异常时也会尝试自动切换至原生阅读器。原生版源码位于 [`codex/windows-native-v6.0.3`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.3) 分支；主分支默认 PDF.js。“关于软件”显示当前安装包类型。GitHub Release 提供这三个安装包及 SHA256 校验文件。
+两个 Windows 安装包均提供翻译、问答、导出和日志功能。原生版会安装为 **FreePDF Native**，可与标准版共存；它的阅读工具以翻页、缩放和适宽为主。标准版预览异常时也会尝试自动切换至原生阅读器。原生版源码位于 [`codex/windows-native-v6.0.4`](https://github.com/zstar1003/FreePDF/tree/codex/windows-native-v6.0.4) 分支；主分支默认 PDF.js。“关于软件”显示当前安装包类型。GitHub Release 提供这三个安装包及 SHA256 校验文件。
 
 ### 实时进度与部分译文
 
 Bing、Google、硅基流动、Ollama 和自定义翻译引擎遇到限流、连接中断或临时超时时，FreePDF 会错开请求，每个段落最多自动重试 4 次。点击左下角可查看原因、倒计时和重试次数。等待时可以随时点击“停止并保留”。如果请求持续卡住，FreePDF 会尝试从上次保存的页面继续，整份文档最多自动恢复 2 次。
 
-点击左下角状态文字、翻译进度条或百分比，可打开小型进度详情窗口，查看当前步骤、当前页、已保存页数、段落处理情况和等待时间。进度只按实际保存的页面增长。 详情窗口采用更紧凑的宽度，长文件名和错误信息会自动换行。翻译失败时，点击详情中的“引擎配置”，切换引擎并使用“测试连接”确认可用后重试。
+点击左下角状态文字、翻译进度条或百分比，可打开小型进度详情窗口，查看当前步骤、当前页、已保存页数、段落处理情况和等待时间。进度只按实际保存的页面增长。 详情窗口采用更紧凑的宽度，长文件名和错误信息会自动换行。翻译失败时，在“引擎配置”中点击“测试连接”，确认可用后点击“继续翻译”。重试时始终使用所选引擎。
 
 翻译每完成一页，就保存并更新右侧预览。翻译服务长时间没有返回结果、出错或点击“停止并保留”后，已经完成的页面仍可阅读和导出。`文件名-partial-mono.pdf` 保持原文页数和顺序，未完成的页面暂时保留原文；旁边的 `文件名-partial.freepdf.json` 保存断点信息。点击进度窗口的“继续翻译”，或重新导入同一 PDF，即可在原文件和翻译配置未改变时继续。不要删除断点文件，直到翻译完成。
 
@@ -93,15 +93,15 @@ python main.py
       //   "OLLAMA_HOST": "http://127.0.0.1:11434",
       //   "OLLAMA_MODEL": "deepseek-r1:1.5b"
       // 自定义示例：
-      //   "CUSTOM_HOST": "https://api.xxx.com",
-      //   "CUSTOM_KEY": "你的Key",
-      //   "CUSTOM_MODEL": "模型名"
+      //   "OPENAI_BASE_URL": "https://open.bigmodel.cn/api/paas/v4/",
+      //   "OPENAI_API_KEY": "你的智谱 API Key",
+      //   "OPENAI_MODEL": "glm-4.7-flash"
     }
   },
   "qa_engine": {
     "service": "关闭", // 问答引擎，可选：关闭、silicon、ollama、自定义
     "envs": {
-      // 配置方式同上
+      // 自定义问答使用 CUSTOM_HOST、CUSTOM_KEY 和 CUSTOM_MODEL
     }
   },
   "qa_settings": {
@@ -119,9 +119,9 @@ python main.py
 - `fonts`：各语言PDF渲染字体路径。
 - `translation.service`：翻译引擎，支持bing、google、silicon、ollama、自定义。
 - `translation.lang_in`/`lang_out`：源/目标语言，支持en（英文）、zh（中文）、ja（日语）、ko（韩语）、zh-TW（繁体中文）。
-- `translation.envs`：不同翻译引擎的API参数，配置方式与下方`qa_engine.envs`完全一致，详见下方典型配置示例。
+- `translation.envs` 保存翻译引擎参数。自定义翻译使用 `OPENAI_BASE_URL`、`OPENAI_API_KEY` 和 `OPENAI_MODEL`。
 - `qa_engine.service`：问答引擎，支持关闭、silicon、ollama、自定义。
-- `qa_engine.envs`：不同问答引擎的API参数，配置方式与上方`translation.envs`完全一致，详见下方典型配置示例。
+- `qa_engine.envs` 保存问答引擎参数。自定义问答的字段见[配置说明](docs/custom-qa.md)。
 - `qa_settings.pages`：问答时分析的PDF页面范围，格式如"1-5,8,10-15"。
 - `qa_settings.system_prompt`：问答系统提示词，{pdf_content}占位符表示具体的文档内容。
 - `translation_enabled`：是否启用翻译（true/false）。
@@ -129,56 +129,80 @@ python main.py
 - `pages`：全局页面范围。
 
 #### 典型配置示例
-- **硅基流动翻译/问答**：
-  ```json
+
+**硅基流动翻译和问答**
+
+```json
+{
   "service": "silicon",
   "envs": {
-    "SILICON_API_KEY": "你的API Key",
+    "SILICON_API_KEY": "你的 API Key",
     "SILICON_MODEL": "Qwen/Qwen2.5-7B-Instruct"
   }
-  ```
-- **Ollama本地大模型**：
-  ```json
+}
+```
+
+**Ollama 本地模型**
+
+```json
+{
   "service": "ollama",
   "envs": {
     "OLLAMA_HOST": "http://127.0.0.1:11434",
     "OLLAMA_MODEL": "deepseek-r1:1.5b"
   }
-  ```
-- **自定义OpenAI兼容API**：
-  ```json
+}
+```
+
+**自定义翻译，以智谱为例**
+
+```json
+{
   "service": "自定义",
   "envs": {
-    "CUSTOM_HOST": "https://api.xxx.com",
-    "CUSTOM_KEY": "你的Key",
+    "OPENAI_BASE_URL": "https://open.bigmodel.cn/api/paas/v4/",
+    "OPENAI_API_KEY": "你的智谱 API Key",
+    "OPENAI_MODEL": "glm-4.7-flash"
+  }
+}
+```
+
+**自定义问答**
+
+```json
+{
+  "service": "自定义",
+  "envs": {
+    "CUSTOM_HOST": "https://example.com/v1",
+    "CUSTOM_KEY": "你的 API Key",
     "CUSTOM_MODEL": "模型名"
   }
-  ```
+}
+```
 
-> 无论是翻译还是问答，envs字段的填写方式完全一致，仅需根据所选引擎填写对应参数。
 > 配置文件建议用记事本/VSCode等编辑，注意JSON格式不能有注释，所有注释仅供参考。
 
 可选翻译引擎：
 
 - 必应翻译(默认)  
   
-  选择翻译引擎为bing，无需额外参数
+  选择 Bing 即可使用，无需密钥。当前源码中，每个任务逐段请求 Bing，相邻两段的翻译请求至少间隔 1 秒，缓存命中时无需等待。Bing 和 Google 的“测试连接”会按所选语言试译固定短句，不读取 PDF。若 Bing 返回 HTTP 403，稍后试译成功再继续。
 
 - 谷歌翻译  
   
-  选择翻译引擎为google，无需额外参数
+  选择 Google 即可使用，无需密钥。
 
 - 硅基翻译  
   
-  选择翻译引擎为silicon，需额外配置[硅基流动](https://cloud.siliconflow.cn/i/bjDoFhPf)API Key和具体聊天模型。
+  在“引擎配置”左侧选择“硅基流动”（配置值为 `silicon`），按[快速入门](https://docs.siliconflow.cn/docs/userguide/quickstart)创建并填写自己的[硅基流动](https://cloud.siliconflow.cn/i/bjDoFhPf) API Key。首次选择时，翻译模型预填为 `tencent/Hunyuan-MT-7B`。该翻译专用模型目前的[输入和输出均免费](https://www.siliconflow.cn/pricing)，仍受[账户认证和速率限制](https://docs.siliconflow.cn/docs/userguide/faqs/rate-limit-and-upgradation)。
 
 - Ollama翻译  
 
-  选择翻译引擎为ollama，先通过ollama部署本地chat模型，并配置ollama地址和具体聊天模型。
+  选择 Ollama，配置本地 Ollama 服务地址和已下载的模型。
 
 - 自定义翻译
 
-  其它符合`OpenAi API`的自定义模型引擎，如火山引擎。
+  选择“自定义”可使用兼容 OpenAI 的接口。例如使用[智谱 GLM-4.7-Flash](https://docs.bigmodel.cn/cn/guide/models/free/glm-4.7-flash) 时，[Base URL](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) 填 `https://open.bigmodel.cn/api/paas/v4/`，模型填 `glm-4.7-flash`，密钥填自己的智谱 API Key。
 
 支持五种语言互相翻译：中文、英文、日文、韩文、繁体中文。
 
